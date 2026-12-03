@@ -16,9 +16,10 @@ type Props = {
   expanded: boolean;
   onToggle: () => void;
   onClose: () => void;
+  onCenter: () => void;
 };
 
-export function RouteNavPanel({ name, total, progress, profile, offRoute, expanded, onToggle, onClose }: Props) {
+export function RouteNavPanel({ name, total, progress, profile, offRoute, expanded, onToggle, onClose, onCenter }: Props) {
   const { c, ui } = useTheme();
   const frac = progress && total ? Math.min(1, progress.along / total) : 0;
   return (
@@ -32,6 +33,9 @@ export function RouteNavPanel({ name, total, progress, profile, offRoute, expand
       <View style={ui.row}>
         <Ionicons name="navigate" size={16} color={c.accent} />
         <Text style={{ flex: 1, fontWeight: '700', color: c.text }} numberOfLines={1}>{name}</Text>
+        <Pressable onPress={onCenter} hitSlop={10} style={btn(c.surfaceAlt)} accessibilityLabel="Ver la ruta completa en el mapa">
+          <Ionicons name="scan-outline" size={18} color={c.text} />
+        </Pressable>
         <Pressable onPress={onToggle} hitSlop={10} style={btn(c.surfaceAlt)} accessibilityLabel={expanded ? 'Ocultar perfil' : 'Mostrar perfil'}>
           <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={18} color={c.text} />
         </Pressable>

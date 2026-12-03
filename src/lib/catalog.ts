@@ -68,7 +68,9 @@ export const OVERLAYS: Overlay[] = [
     kind: 'hillshade',
     tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
     tileSize: 256,
-    maxzoom: 14,
+    // El relieve se ve igual de bien con datos de zoom 12 estirados: 16 veces menos
+    // descargas a zoom 14 (los servidores de AWS están en EE. UU.).
+    maxzoom: 12,
     encoding: 'terrarium',
     opacity: 0.6,
     offlineAllowed: false,
@@ -86,7 +88,8 @@ export const OVERLAYS: Overlay[] = [
       'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
     ],
     tileSize: 256,
-    maxzoom: 17,
+    // Sus servidores son lentos: sobre zoom 16 se estiran los tiles en vez de pedir más.
+    maxzoom: 16,
     opacity: 1,
     offlineAllowed: false,
     attribution: '© OpenTopoMap (CC-BY-SA) © OpenStreetMap',

@@ -73,7 +73,7 @@ export default function Guardados() {
   function follow(t: Track) {
     kvSet('nav.trackId', String(t.id));
     setDetail(null);
-    router.navigate({ pathname: '/', params: { focusTrack: String(t.id) } });
+    router.navigate({ pathname: '/', params: { focusTrack: String(t.id), at: String(Date.now()) } });
   }
 
   const active = activeTrackId();
@@ -135,7 +135,7 @@ export default function Guardados() {
                     <Text style={ui.h2} numberOfLines={1}>{t.name}{t.id === active ? '  ● grabando' : ''}</Text>
                     <Text style={[ui.muted, ui.num]}>
                       {new Date(t.started_at).toLocaleDateString('es-CL')}
-                      {t.ended_at ? ` · ${fmtDuration(t.ended_at - t.started_at)}` : ''}
+                      {t.ended_at && t.ended_at - t.started_at > 60_000 ? ` · ${fmtDuration(t.ended_at - t.started_at)}` : ''}
                       {t.source === 'imported' ? ' · importado' : ''}
                     </Text>
                   </View>
@@ -184,7 +184,7 @@ export default function Guardados() {
                 <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
                   <Ionicons name={cat.icon} size={22} color={cat.color} />
                 </View>
-                <Pressable style={{ flex: 1 }} onPress={() => router.navigate({ pathname: '/', params: { focusWp: String(w.id) } })}>
+                <Pressable style={{ flex: 1 }} onPress={() => router.navigate({ pathname: '/', params: { focusWp: String(w.id), at: String(Date.now()) } })}>
                   <Text style={ui.h2} numberOfLines={1}>{w.name}{w.photo_uri ? '  📷' : ''}</Text>
                   <Text style={[ui.muted, ui.num]}>{cat.label} · {fmtCoord(w.lat, w.lon)}{w.ele != null ? ` · ${Math.round(w.ele)} m` : ''}</Text>
                   {w.notes ? <Text style={ui.muted} numberOfLines={2}>{w.notes}</Text> : null}
@@ -202,7 +202,7 @@ export default function Guardados() {
         following={detail ? navId === detail.id : false}
         onClose={() => setDetail(null)}
         onFollow={follow}
-        onShowOnMap={(t) => { setDetail(null); router.navigate({ pathname: '/', params: { focusTrack: String(t.id) } }); }}
+        onShowOnMap={(t) => { setDetail(null); router.navigate({ pathname: '/', params: { focusTrack: String(t.id), at: String(Date.now()) } }); }}
         onExport={(t) => exportTrack(t.id)}
       />
 

@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import { router, Tabs } from 'expo-router';
 import { useEffect } from 'react';
 import { Alert } from 'react-native';
+import { setupMapCache } from '../lib/offline';
 import { resumeIfNeeded } from '../lib/recording';
 import { lowBatterySms, watchBattery } from '../lib/safety';
 import { StatusBar } from 'expo-status-bar';
@@ -18,6 +19,7 @@ export default function RootLayout() {
   const { c, scheme } = useTheme();
   useEffect(() => {
     resumeIfNeeded().catch(() => {});
+    setupMapCache();
     // Tocar un recordatorio abre la pantalla indicada (ej. /salida)
     const open = (r: Notifications.NotificationResponse | null) => {
       const url = r?.notification.request.content.data?.url;

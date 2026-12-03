@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, Vibration, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LayersSheet } from '../components/LayersSheet';
+import ScaleBar from '../components/ScaleBar';
 import { RouteNavPanel } from '../components/RouteNavPanel';
 import { useTheme, type Palette } from '../components/theme';
 import { WaypointEditor, type WaypointDraft } from '../components/WaypointEditor';
@@ -70,7 +71,7 @@ export default function MapScreen() {
   const styles = useMemo(() => makeStyles(c), [c]);
   const { height: winH } = useWindowDimensions();
   const camera = useRef<CameraRef>(null);
-  const params = useLocalSearchParams<{ focusTrack?: string; focusWp?: string }>();
+  const params = useLocalSearchParams<{ focusTrack?: string; focusWp?: string; at?: string }>();
   const { basemap, setBasemap, overlays, toggleOverlay } = useMapSettings();
 
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -253,16 +254,30 @@ export default function MapScreen() {
     return () => clearInterval(h);
   }, [recId]);
 
-  // Enfocar un track o waypoint al venir desde "Guardados".
+  // Encuadra una ruta completa. Se apaga el seguimiento: si no, la cámara vuelve a la posición.
+  const fitTrack = useCallback(
+    (trackId: number) => {
+      const b = boundsOf(getPoints(trackId));
+      if (!b) return;
+      setFollow('off');
+      camera.current?.fitBounds(b, { padding: { top: 110, bottom: bottomH + 40, left: 40, right: 72 }, duration: 800 });
+    },
+    [bottomH],
+  );
+
+  // Enfocar un track o waypoint al venir desde "Guardados". `at` cambia en cada toque,
+  // así "Ver en el mapa" vuelve a centrar aunque sea la misma ruta.
   useEffect(() => {
-    if (params.focusTrack) {
-      const b = boundsOf(getPoints(Number(params.focusTrack)));
-      if (b) camera.current?.fitBounds(b, { padding: { top: 80, bottom: 160, left: 40, right: 40 }, duration: 800 });
-    } else if (params.focusWp) {
+    if (params.focusTrack) fitTrack(Number(params.focusTrack));
+    else if (params.focusWp) {
       const w = listWaypoints().find((x) => x.id === Number(params.focusWp));
-      if (w) camera.current?.flyTo({ center: [w.lon, w.lat], zoom: 15 });
+      if (w) {
+        setFollow('off');
+        camera.current?.flyTo({ center: [w.lon, w.lat], zoom: 15 });
+      }
     }
-  }, [params.focusTrack, params.focusWp]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.focusTrack, params.focusWp, params.at]);
 
   // Primer arranque: centrar en el usuario si da permiso.
   useEffect(() => {
@@ -340,8 +355,7 @@ export default function MapScreen() {
         style={{ flex: 1 }}
         mapStyle={basemap.styleUrl}
         compass={false}
-        scaleBar
-        scaleBarPosition={{ bottom: bottomH + 44, left: 12 }}
+        scaleBar={false}
         attributionPosition={{ bottom: bottomH + 20, left: 12 }}
         onLongPress={(e) => {
           const [lon, lat] = e.nativeEvent.lngLat;
@@ -430,6 +444,7 @@ export default function MapScreen() {
           />
         </GeoJSONSource>
       </Map>
+      <ScaleBar lat={mapCenter.current[1]} zoom={zoom} color={scheme === 'dark' ? '#F2F5F3' : '#14201A'} halo={scheme === 'dark' ? '#000' : '#fff'} style={{ bottom: bottomH + 44 }} />
 
       {/* ARRIBA: un solo bloque compacto (máx. 2 filas + aviso) */}
       <View style={[styles.top, { top: insets.top + 8 }]} pointerEvents="box-none">
@@ -502,6 +517,7 @@ export default function MapScreen() {
             expanded={navExpanded}
             onToggle={() => setNavExpanded((v) => !v)}
             onClose={stopNav}
+            onCenter={() => navId != null && fitTrack(navId)}
           />
         ) : null}
         <View style={styles.actions}>

@@ -1,12 +1,14 @@
 // Ficha de un track: números, perfil con pendiente y tiempo estimado.
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import type { Track } from '../lib/db';
 import { getPoints } from '../lib/db';
 import { fmtDistance, fmtDuration } from '../lib/geo';
 import { buildProfile, fmtHours, naismithHours, runs } from '../lib/profile';
+import { downloadRoute, fmtBytes, listPacks, planRoute } from '../lib/offline';
 import { indexRoute } from '../lib/route';
+import { getBasemap } from '../lib/settings';
 import { ElevationProfile } from './ElevationProfile';
 import { useTheme } from './theme';
 
@@ -29,9 +31,43 @@ export function TrackDetail({ track, following, onClose, onFollow, onShowOnMap, 
       .reduce((a, r) => a + profile.segs.slice(r.from, r.to).reduce((s, g) => s + (g.d1 - g.d0), 0), 0) : 0;
     return { profile, steepM, est: naismithHours(track.distance_m, track.gain_m) };
   }, [track]);
+  // Mapa sin conexión de esta ruta (en el mapa base actual)
+  const basemap = getBasemap();
+  const [offline, setOffline] = useState<{ pct: number; bytes: number } | null>(null);
+  const [dl, setDl] = useState<number | null>(null);
+  useEffect(() => {
+    if (!track) return;
+    listPacks()
+      .then((ps) => {
+        const mine = ps.filter((p) => p.trackId === track.id && p.basemapId === basemap.id);
+        if (!mine.length) return setOffline(null);
+        const parts = Math.max(mine[0].parts, mine.length);
+        setOffline({ pct: mine.reduce((a, p) => a + (p.status?.percentage ?? 0), 0) / parts, bytes: mine.reduce((a, p) => a + (p.status?.completedResourceSize ?? 0), 0) });
+      })
+      .catch(() => setOffline(null));
+  }, [track, basemap.id, dl]);
   if (!track || !data) return null;
 
-  const moved = track.ended_at ? track.ended_at - track.started_at : null;
+  // Los tracks importados sin horas tienen inicio = fin: se muestra el tiempo estimado.
+  const moved = track.ended_at && track.ended_at - track.started_at > 60_000 ? track.ended_at - track.started_at : null;
+
+  async function downloadOffline() {
+    if (!track || dl != null) return;
+    if (!basemap.offline.allowed) return Alert.alert('No disponible', `El mapa ${basemap.name} no permite descarga. Cambia de mapa base en Capas.`);
+    const pts = getPoints(track.id);
+    const plan = planRoute(basemap, pts);
+    if (!plan) return Alert.alert('Ruta muy larga', 'No cabe con buen detalle. Descárgala por partes desde la pestaña Sin conexión.');
+    setDl(0);
+    try {
+      await downloadRoute(basemap, track, pts, setDl);
+      Alert.alert('Listo', `La ruta se puede ver sin conexión (${basemap.name}).`);
+    } catch (e) {
+      Alert.alert('Error de descarga', String((e as Error).message ?? e));
+    } finally {
+      setDl(null);
+    }
+  }
+  const offDone = offline && offline.pct >= 99.5;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingTop: 52, gap: 14, paddingBottom: 40 }}>
@@ -80,6 +116,12 @@ export function TrackDetail({ track, following, onClose, onFollow, onShowOnMap, 
         <Pressable style={[ui.btn, { flexDirection: 'row', gap: 8, backgroundColor: following ? c.accent : c.primary }]} onPress={() => onFollow(track)}>
           <Ionicons name="navigate" size={18} color={following ? c.onAccent : c.onPrimary} />
           <Text style={[ui.btnText, following && { color: c.onAccent }]}>{following ? 'Siguiendo esta ruta' : 'Seguir esta ruta'}</Text>
+        </Pressable>
+        <Pressable style={[ui.btnGhost, { flexDirection: 'row', gap: 8, opacity: dl != null ? 0.7 : 1 }]} disabled={dl != null} onPress={downloadOffline}>
+          <Ionicons name={offDone ? 'cloud-done-outline' : 'cloud-download-outline'} size={18} color={offDone ? c.primary : c.text} />
+          <Text style={ui.btnGhostText}>
+            {dl != null ? `Descargando mapa ${Math.round(dl)}%` : offDone ? `Disponible sin conexión · ${fmtBytes(offline!.bytes)}` : 'Descargar mapa de la ruta (sin conexión)'}
+          </Text>
         </Pressable>
         <View style={ui.row}>
           <Pressable style={[ui.btnGhost, { flex: 1, flexDirection: 'row', gap: 6 }]} onPress={() => onShowOnMap(track)}>
