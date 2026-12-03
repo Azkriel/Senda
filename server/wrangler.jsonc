@@ -11,6 +11,6 @@
   // y, una vez al día, borra las salidas antiguas.
   "triggers": { "crons": ["*/5 * * * *"] },
   "d1_databases": [
-    { "binding": "DB", "database_name": "senda", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "senda", "database_id": "0aa2eeda-4085-4972-b5a9-6e3b813a960f", "migrations_dir": "migrations" }
   ]
 }
