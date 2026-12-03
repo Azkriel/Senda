@@ -4,7 +4,6 @@ rem La primera vez crea el proyecto @azkyel/senda y la llave de firma (responde 
 setlocal
 cd /d "%~dp0"
 set EAS_NO_VCS=1
-set EAS_PROJECT_ROOT=%~dp0
 set EXPO_NO_TELEMETRY=1
 echo === Instalando dependencias ===
 call npm install --ignore-scripts --no-audit --no-fund || goto :error
