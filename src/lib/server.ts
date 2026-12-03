@@ -48,3 +48,33 @@ export function updateRemote(id: string, ownerSecret: string, returnBy: number, 
 export function checkinRemote(id: string, ownerSecret: string) {
   return call<{ ok: true }>({ action: 'checkin', id, ownerSecret });
 }
+
+export type SendResult = { to: string; channel: 'email' | 'sms'; ok: boolean; status?: number; error?: string };
+
+/** Correo de prueba a un contacto (para comprobar que la alerta automática le llegará). */
+export async function testEmailRemote(email: string, name: string): Promise<SendResult> {
+  const r = await fetch(`${API}/api/trip`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'test', email, name }),
+  });
+  const j = (await r.json().catch(() => ({}))) as SendResult & { error?: string };
+  return { to: email, channel: 'email', ok: r.ok && !!j.ok, status: j.status ?? r.status, error: j.error };
+}
+
+export function statusRemote(id: string, ownerSecret: string) {
+  return call<{ alertedAt: string | null; log: { kind: string; at: string; results: SendResult[] } | null }>({ action: 'status', id, ownerSecret });
+}
+
+/** Explica en palabras simples por qué Resend rechazó un correo. */
+export function explainSendError(err: string | undefined): string {
+  const e = (err ?? '').toLowerCase();
+  if (e.includes('own email') || e.includes('testing emails') || e.includes('verify a domain')) {
+    const own = err?.match(/\(([^)]+@[^)]+)\)/)?.[1];
+    return `Sin un dominio verificado, Resend solo envía al correo con que creaste la cuenta de Resend${own ? ` (${own})` : ''}. Para avisar a otros correos hay que verificar un dominio en Resend.`;
+  }
+  if (e.includes('api key') || e.includes('unauthorized') || e.includes('restricted')) return 'La clave de Resend no es válida o no tiene permiso para enviar. Vuelve a configurarla con configurar-correo.bat.';
+  if (e.includes('falta resend')) return 'El servidor no tiene la clave de Resend configurada.';
+  if (e.includes('demasiadas')) return err!;
+  return err ? `Resend respondió: ${err}` : 'No se pudo enviar.';
+}

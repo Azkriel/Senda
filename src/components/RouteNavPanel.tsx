@@ -47,7 +47,7 @@ export function RouteNavPanel({ name, total, progress, profile, offRoute, expand
       {offRoute ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.surfaceAlt, borderRadius: 10, padding: 8 }}>
           <Ionicons name="warning" size={16} color={c.danger} />
-          <Text style={[ui.num, { color: c.danger, fontWeight: '800' }]}>Fuera de ruta · {Math.round(progress?.offRoute ?? 0)} m del sendero</Text>
+          <Text style={[ui.num, { color: c.danger, fontWeight: '800' }]}>Fuera de ruta · a {fmtDistance(progress?.offRoute ?? 0).replace('.', ',')} del sendero</Text>
         </View>
       ) : null}
 

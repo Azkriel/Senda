@@ -11,8 +11,8 @@ import DateTimeField from '../components/DateTimeField';
 import MinutesField from '../components/MinutesField';
 import { addContact, deleteContact, listContacts, listTracks, updateContact, type ContactRow, type Track } from '../lib/db';
 import { activeTrackId, startRecording, stopRecording } from '../lib/recording';
-import { finishTrip, getTrip, sendSafeSms, sendStartSms, startTrip, tripShareUrl, updateTripTiming } from '../lib/safety';
-import { serverEnabled } from '../lib/server';
+import { tripAlertStatus, finishTrip, getTrip, sendSafeSms, sendStartSms, startTrip, tripShareUrl, updateTripTiming } from '../lib/safety';
+import { explainSendError, serverEnabled, testEmailRemote } from '../lib/server';
 import { fmtMinutes } from '../lib/timeinput';
 import { fmtClock, fmtDay, fmtLeft, normalizePhone, tripPhase, type Trip } from '../lib/trip';
 
@@ -68,6 +68,19 @@ export default function Salida() {
     }
     clearContactForm();
     reload();
+  }
+  const [testing, setTesting] = useState<number | null>(null);
+  async function testEmail(c: ContactRow) {
+    setTesting(c.id);
+    try {
+      const r = await testEmailRemote(c.email!, c.name);
+      if (r.ok) Alert.alert('Correo de prueba enviado', `Pídele a ${c.name} que revise ${c.email} (y la carpeta de spam). Si le llega, también le llegará la alerta automática.`);
+      else Alert.alert('El correo no salió', explainSendError(r.error));
+    } catch {
+      Alert.alert('Sin conexión', 'No se pudo hablar con el servidor de Senda. Revisa tu internet.');
+    } finally {
+      setTesting(null);
+    }
   }
   function clearContactForm() {
     setEditId(null);
@@ -185,6 +198,11 @@ export default function Salida() {
               <Text style={{ fontWeight: '600', color: colors.text }}>{c.name}</Text>
               <Text style={ui.muted}>{c.phone}{c.email ? ` · ${c.email}` : ' · sin correo (no recibirá la alerta automática)'}</Text>
             </View>
+            {c.email && serverEnabled() ? (
+              <Pressable hitSlop={6} style={{ padding: 10, opacity: testing === c.id ? 0.4 : 1 }} disabled={testing != null} onPress={() => testEmail(c)} accessibilityLabel={`Enviar correo de prueba a ${c.name}`}>
+                <Ionicons name="mail-unread-outline" size={22} color={colors.primary} />
+              </Pressable>
+            ) : null}
             <Pressable hitSlop={6} style={{ padding: 10 }} onPress={() => editContact(c)} accessibilityLabel={`Editar a ${c.name}`}>
               <Ionicons name="create-outline" size={22} color={colors.text} />
             </Pressable>
@@ -222,6 +240,19 @@ function ActiveTrip({ trip, now, url, onFinish, onSms, onChange }: { trip: Trip;
     overdue: 'Atrasado: cambia la hora de regreso o marca que llegaste',
     alert: serverEnabled() ? 'Se avisó a tus contactos' : 'Se cumplió el margen: avisa a tus contactos',
   }[phase];
+  // Si el servidor ya avisó, mostrar cómo salió cada correo (para no creer que llegó si no).
+  const [sendLog, setSendLog] = useState<Awaited<ReturnType<typeof tripAlertStatus>>>(null);
+  useEffect(() => {
+    if (phase !== 'alert' && phase !== 'overdue') return;
+    let alive = true;
+    const load = () => tripAlertStatus().then((r) => alive && setSendLog(r));
+    load();
+    const h = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(h);
+    };
+  }, [phase]);
   // Borrador: los cambios se aplican al tocar "Guardar cambios" (no a cada tecla).
   const [ret, setRet] = useState<number | null>(trip.returnBy);
   const [grace, setGrace] = useState<number | null>(trip.graceMin);
@@ -242,6 +273,16 @@ function ActiveTrip({ trip, now, url, onFinish, onSms, onChange }: { trip: Trip;
       <Text style={ui.muted}>
         {fmtDay(trip.returnBy)} · {fmtLeft(trip.returnBy - now)} · margen {fmtMinutes(trip.graceMin)} · recordatorio {(trip.remindBeforeMin ?? 30) ? `${fmtMinutes(trip.remindBeforeMin ?? 30)} antes` : 'no'} · {trip.contacts.map((c) => c.name).join(', ')}
       </Text>
+      {sendLog?.log ? (
+        <View style={{ gap: 4, padding: 10, borderRadius: 12, backgroundColor: colors.surfaceAlt }}>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Aviso automático ({fmtClock(Date.parse(sendLog.log.at))})</Text>
+          {sendLog.log.results.map((r, i) => (
+            <Text key={i} style={{ color: r.ok ? colors.primary : colors.danger }}>
+              {r.ok ? `✓ Correo enviado a ${r.to}` : `✗ ${r.to === '-' ? '' : `${r.to}: `}${explainSendError(r.error)}`}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {editing ? (
         <View style={{ gap: 10 }}>
           <DateTimeField label="Nueva hora de regreso" value={ret} onChange={setRet} min={now} minLabel="Tiene que ser después de la hora actual" />

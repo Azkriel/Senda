@@ -2,9 +2,10 @@
 import * as Battery from 'expo-battery';
 import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 import * as SMS from 'expo-sms';
 import { kvGet, kvSet, listContacts } from './db';
-import { checkinRemote, pingRemote, serverEnabled, shareUrl, startTripRemote, updateRemote } from './server';
+import { checkinRemote, pingRemote, serverEnabled, shareUrl, startTripRemote, statusRemote, updateRemote } from './server';
 import { fmtClock, lowBatteryMessage, safeMessage, startMessage, type Trip } from './trip';
 
 const KEY_TRIP = 'trip.active';
@@ -20,6 +21,41 @@ type Pos = { lat: number; lon: number; ele: number | null; accuracy: number | nu
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
+
+// Canales de Android (sus ajustes quedan fijos al crearlos: para cambiarlos hay que usar un id nuevo).
+//  - CH_REMIND: recordatorio y hora de regreso — prioridad alta, sonido y vibración.
+//  - CH_ALERT: se cumplió el margen / batería baja — máxima prioridad, suena por el canal de
+//    ALARMA (se oye aunque el teléfono esté en silencio) y puede saltarse "No molestar".
+export const CH_REMIND = 'salida-recordatorio-v2';
+export const CH_ALERT = 'salida-alerta-v2';
+let channelsReady: Promise<void> | null = null;
+export function ensureChannels(): Promise<void> {
+  if (Platform.OS !== 'android') return Promise.resolve();
+  channelsReady ??= (async () => {
+    await Notifications.setNotificationChannelAsync(CH_REMIND, {
+      name: 'Recordatorios de la salida',
+      importance: Notifications.AndroidImportance.HIGH,
+      sound: 'default',
+      enableVibrate: true,
+      vibrationPattern: [0, 400, 200, 400],
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    });
+    await Notifications.setNotificationChannelAsync(CH_ALERT, {
+      name: 'Alertas de seguridad',
+      description: 'Se cumplió tu hora de regreso o la batería está muy baja',
+      importance: Notifications.AndroidImportance.MAX,
+      sound: 'default',
+      enableVibrate: true,
+      vibrationPattern: [0, 800, 300, 800, 300, 800, 300, 1500],
+      bypassDnd: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      audioAttributes: { usage: Notifications.AndroidAudioUsage.ALARM, contentType: Notifications.AndroidAudioContentType.SONIFICATION },
+    });
+  })().catch(() => {
+    channelsReady = null;
+  });
+  return channelsReady;
+}
 
 export function getTrip(): Trip | null {
   const s = kvGet(KEY_TRIP);
@@ -45,18 +81,34 @@ async function scheduleReminders(t: Trip) {
   await cancelReminders();
   const perm = await Notifications.requestPermissionsAsync();
   if (!perm.granted) return;
-  const at = (ms: number) => ({ type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(ms) }) as const;
+  await ensureChannels();
+  const at = (ms: number, channelId: string) => ({ type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(ms), channelId }) as const;
   const now = Date.now();
   const before = t.remindBeforeMin ?? 30;
-  const plan: [number, string, string][] = [
-    ...(before > 0 ? [[t.returnBy - before * 60_000, '¿Llegas a tiempo?', `Tu regreso es a las ${fmtClock(t.returnBy)}. Si te vas a atrasar, cambia la hora en Senda.`] as [number, string, string]] : []),
-    [t.returnBy, 'Es tu hora de regreso', 'Marca "Llegué bien" o extiende la hora para que no se alarme nadie.'],
-    [t.returnBy + t.graceMin * 60_000, 'Se cumplió el margen', serverEnabled() ? 'Senda está avisando a tus contactos. Si estás bien, marca "Llegué bien".' : 'Avisa a tus contactos que estás bien, o pide ayuda al 136.'],
+  const plan: [number, string, string, string][] = [
+    ...(before > 0 ? [[t.returnBy - before * 60_000, '¿Llegas a tiempo?', `Tu regreso es a las ${fmtClock(t.returnBy)}. Si te vas a atrasar, cambia la hora en Senda.`, CH_REMIND] as [number, string, string, string]] : []),
+    [t.returnBy, 'Es tu hora de regreso', 'Marca "Llegué bien" o cambia la hora para que no se alarme nadie.', CH_REMIND],
+    [t.returnBy + t.graceMin * 60_000, '⚠️ Se cumplió el margen', serverEnabled() ? 'Senda está avisando a tus contactos. Si estás bien, marca "Llegué bien".' : 'Avisa a tus contactos que estás bien, o pide ayuda al 136.', CH_ALERT],
   ];
   const ids: string[] = [];
-  for (const [ms, title, body] of plan) {
+  for (const [ms, title, body, ch] of plan) {
     if (ms <= now) continue;
-    ids.push(await Notifications.scheduleNotificationAsync({ content: { title, body, data: { url: '/salida' } }, trigger: at(ms) }));
+    const alert = ch === CH_ALERT;
+    ids.push(
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          data: { url: '/salida' },
+          sound: 'default',
+          priority: alert ? Notifications.AndroidNotificationPriority.MAX : Notifications.AndroidNotificationPriority.HIGH,
+          vibrate: alert ? [0, 800, 300, 800, 300, 800, 300, 1500] : [0, 400, 200, 400],
+          sticky: alert,
+          interruptionLevel: alert ? 'timeSensitive' : 'active',
+        },
+        trigger: at(ms, ch),
+      }),
+    );
   }
   kvSet(KEY_NOTIFS, JSON.stringify(ids));
 }
@@ -175,10 +227,12 @@ export function watchBattery(onLow: (trip: Trip, level: number) => void) {
     kvSet(KEY_BATT, '1');
     const p = getLastPos();
     if (p) void maybePing(p, true); // el servidor reenvía la última posición a los contactos
-    void Notifications.scheduleNotificationAsync({
-      content: { title: `Batería al ${Math.round(batteryLevel * 100)} %`, body: 'Toca para enviar tu última posición por SMS a tus contactos.', data: { url: '/salida' } },
-      trigger: null,
-    });
+    void ensureChannels().then(() =>
+      Notifications.scheduleNotificationAsync({
+        content: { title: `Batería al ${Math.round(batteryLevel * 100)} %`, body: 'Toca para enviar tu última posición por SMS a tus contactos.', data: { url: '/salida' }, sound: 'default' },
+        trigger: { channelId: CH_ALERT },
+      }),
+    );
     onLow(t, batteryLevel);
   });
   return () => sub.remove();
@@ -186,4 +240,12 @@ export function watchBattery(onLow: (trip: Trip, level: number) => void) {
 
 export function lowBatterySms(t: Trip, level: number) {
   return smsTo(t.contacts.map((c) => c.phone), lowBatteryMessage(t, getLastPos(), level));
+}
+
+/** Cómo salieron los avisos que mandó el servidor para la salida en curso (null si no hay servidor). */
+export async function tripAlertStatus() {
+  const t = getTrip();
+  const secret = kvGet(KEY_SECRET);
+  if (!t || !secret || !serverEnabled()) return null;
+  return statusRemote(t.id, secret).catch(() => null);
 }
