@@ -69,6 +69,10 @@
       ]
     ],
     "owner": "azkyel",
-    "extra": {}
+    "extra": {
+      "eas": {
+        "projectId": "dc965b54-292b-4a74-be01-3db97919cc50"
+      }
+    }
   }
 }
