@@ -9,6 +9,7 @@ import { setupMapCache } from '../lib/offline';
 import { resumeIfNeeded } from '../lib/recording';
 import { lowBatterySms, watchBattery } from '../lib/safety';
 import { StatusBar } from 'expo-status-bar';
+import { ShareIntentProvider } from 'expo-share-intent';
 import SosModal from '../components/SosModal';
 import { useTheme } from '../components/theme';
 
@@ -40,7 +41,7 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <>
+    <ShareIntentProvider>
     <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     <Tabs
       screenOptions={{
@@ -75,6 +76,6 @@ export default function RootLayout() {
       />
     </Tabs>
     <SosModal />
-    </>
+    </ShareIntentProvider>
   );
 }

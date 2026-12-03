@@ -67,7 +67,7 @@ async function fetchBytes(url: string): Promise<{ bytes: Uint8Array; type: strin
  * Importa desde un link: archivo directo (.gpx, .kml…) o una página (Gaia GPS, Wikiloc u otra)
  * en la que se busca un enlace a un archivo. Si la página no lo trae, el error explica cómo exportarlo.
  */
-export async function importFromLink(raw: string): Promise<ImportCount> {
+export async function importFromLink(raw: string, acc: ImportCount = { tracks: 0, waypoints: 0, names: [] }): Promise<ImportCount> {
   const link = classifyLink(raw);
   if (!link) throw new Error('Eso no parece un link (debe empezar con https://).');
   const howTo =
@@ -76,7 +76,6 @@ export async function importFromLink(raw: string): Promise<ImportCount> {
       : link.kind === 'wikiloc'
         ? 'Wikiloc pide iniciar sesión para descargar. En la página de la ruta toca Descargar → GPX y abre el archivo con Senda (o usa Importar).'
         : 'La página no tiene un archivo GPX, KML, KMZ, GeoJSON o TCX para descargar.';
-  const acc: ImportCount = { tracks: 0, waypoints: 0, names: [] };
   let first: { bytes: Uint8Array; type: string };
   try {
     first = await fetchBytes(link.url);
