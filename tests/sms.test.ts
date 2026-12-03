@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fitSms, isGsm7, smsSegments, toGsm7 } from '../src/lib/sms';
 import { lowBatteryMessage, refFromStart, safeMessage, sosMessage, startMessage, type Trip } from '../src/lib/trip';
-import { overdueMessage, batteryMessage, safeMessage as srvSafe, type TripRow } from '../supabase/functions/_shared/alerts';
+import { overdueMessage, batteryMessage, safeMessage as srvSafe, type TripRow } from '../server/src/alerts';
 
 const P = { lat: -38.68421, lon: -71.63814, ele: 1842, accuracy: 7, at: Date.UTC(2026, 11, 2, 17, 22) };
 
@@ -54,6 +54,6 @@ test('todos los SMS de la app y del servidor van en GSM-7', () => {
 
 test('la copia del servidor es idéntica a la de la app', () => {
   const app = readFileSync('src/lib/sms.ts', 'utf8');
-  const srv = readFileSync('supabase/functions/_shared/sms.ts', 'utf8').split('\n').slice(1).join('\n');
+  const srv = readFileSync('server/src/sms.ts', 'utf8').split('\n').slice(1).join('\n');
   assert.equal(srv, app);
 });

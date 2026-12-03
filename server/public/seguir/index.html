@@ -37,9 +37,8 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;min-height:4
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 {
-// ⚙️ Configuración: la misma URL y clave pública que usa la app.
-const API = 'https://TU-PROYECTO.supabase.co/functions/v1';
-const ANON_KEY = 'TU_CLAVE_PUBLICA';
+// La API vive en el mismo Worker que sirve esta página.
+const API = '/api';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -73,7 +72,7 @@ const LABEL = {
 async function load() {
   if (!token) { $('panel').innerHTML = '<p class="err">Este link no tiene código de seguimiento.</p>'; return; }
   try {
-    const r = await fetch(`${API}/trip?t=${encodeURIComponent(token)}`, { headers: { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` } });
+    const r = await fetch(`${API}/trip?t=${encodeURIComponent(token)}`, { cache: 'no-store' });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'No disponible');
     render(d);

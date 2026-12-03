@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { batteryMessage, isOverdue, overdueMessage, publicView, thin, type TripRow } from '../supabase/functions/_shared/alerts';
+import { batteryMessage, isOverdue, overdueMessage, publicView, thin, type TripRow } from '../server/src/alerts';
 
 const base: TripRow & { started_at: string } = {
   id: 'a', name: 'Cerro La Cruz', notes: 'Voy con Pedro', status: 'active',

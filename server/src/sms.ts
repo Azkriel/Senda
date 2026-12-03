@@ -1,4 +1,4 @@
-// Copia de src/lib/sms.ts (las Edge Functions solo empaquetan esta carpeta). tests/sms.test.ts verifica que sean iguales.
+// Copia de src/lib/sms.ts (la usa el servidor). No editar aquí: edita src/lib/sms.ts y vuelve a copiar.
 // SMS que llegan aunque la señal sea mala.
 // Un SMS con un solo carácter fuera del alfabeto GSM-7 (á, í, ó, ú, °, ±, ·, —, emojis…)
 // pasa a UCS-2: cada parte admite 70 caracteres en vez de 160 y el mensaje se divide en

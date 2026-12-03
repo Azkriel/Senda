@@ -1,6 +1,6 @@
 import { fitSms } from './sms.ts';
 
-// Lógica pura del servidor (sin APIs de Deno): quién está atrasado y qué se les escribe
+// Lógica pura del servidor (sin APIs de Cloudflare): quién está atrasado y qué se les escribe
 // a los contactos. Se prueba en Node con tests/server.test.ts.
 
 export type TripRow = {

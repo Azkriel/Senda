@@ -64,27 +64,24 @@ src/lib/
   trip.ts           fases de una salida y textos de los mensajes
   safety.ts         salidas, recordatorios, SMS, batería, posición en vivo
   server.ts         cliente del servidor (opcional)
-supabase/           servidor: tablas, funciones (trip, overdue) y tareas programadas
-web/seguir.html     página pública de seguimiento para los contactos
+server/             servidor en Cloudflare Workers + D1 (API, cron de alertas y página /seguir)
 tests/              pruebas unitarias (Node)
 ```
 
 ## Servidor de seguridad (opcional)
 
-El teléfono no puede enviar SMS ni correos por sí solo (Android e iOS exigen que la persona toque *Enviar*). Por eso la alerta automática por retraso sale de un servidor, que además funciona aunque el teléfono esté sin señal o sin batería. Está hecho para **Supabase** (plan gratuito):
+El teléfono no puede enviar SMS ni correos por sí solo (Android e iOS exigen que la persona toque *Enviar*). Por eso la alerta automática por retraso sale de un servidor, que además funciona aunque el teléfono esté sin señal o sin batería. Corre en **Cloudflare Workers + D1, plan gratuito** (carpeta `server/`). A diferencia de Supabase gratis, no se pausa por inactividad, así que la alerta funciona aunque pasen semanas sin salidas.
 
-1. Crea un proyecto en supabase.com e instala el CLI (`npm i -g supabase`), luego `supabase login` y `supabase link`.
-2. Base de datos: `supabase db push` aplica `supabase/migrations/`. Antes de la migración `..._cron.sql`, guarda los dos secretos de Vault que indica el archivo.
-3. Correo: crea una cuenta en resend.com y verifica tu dominio.
-4. Secretos de las funciones:
-   ```bash
-   supabase secrets set RESEND_API_KEY=... ALERT_FROM="Senda <alertas@tudominio.cl>" \
-     CRON_SECRET=<el mismo texto aleatorio de Vault> SHARE_URL=https://TU-SITIO/seguir
-   # SMS automáticos (opcional, con costo): TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM
-   ```
-5. `supabase functions deploy trip` y `supabase functions deploy overdue`.
-6. Publica `web/seguir.html` (Netlify, Cloudflare Pages o GitHub Pages) después de poner tu URL y clave pública arriba del archivo. Supabase no sirve páginas HTML desde sus funciones, por eso va aparte.
-7. Copia `.env.example` como `.env` con tus valores y vuelve a compilar la app.
+Uso gratuito: un cron cada 5 minutos (288 ejecuciones al día) y unas pocas solicitudes por salida, frente a 100.000 solicitudes diarias; la base D1 ocupa kilobytes. La página de seguimiento (`server/public/seguir/`) la sirve el mismo Worker como archivo estático.
+
+En Windows:
+1. `desplegar-servidor.bat`: inicia sesión en Cloudflare (se abre el navegador), crea la base `senda`, aplica `server/migrations/`, publica el Worker y guarda su dirección en `eas.json`. La primera vez Cloudflare puede pedir elegir un subdominio `*.workers.dev`.
+2. `configurar-correo.bat`: guarda la clave de **Resend** (gratis, 3.000 correos al mes). Sin dominio verificado, Resend solo entrega a tu propio correo; para avisar a otros contactos hay que verificar un dominio.
+3. `recompilar-senda.bat` para que la app use el servidor.
+
+Manual (cualquier sistema): `cd server && npm install && npx wrangler login && npx wrangler d1 create senda` (pon el id en `wrangler.jsonc`), `npx wrangler d1 migrations apply senda --remote`, `npx wrangler secret put RESEND_API_KEY`, `npx wrangler deploy`, y en `eas.json` (o `.env` para desarrollo) `EXPO_PUBLIC_SENDA_API=https://senda.<subdominio>.workers.dev`.
+
+Pruebas locales: `cd server && npx wrangler d1 migrations apply senda --local && npm run dev`, y `curl "http://localhost:8787/__scheduled"` simula el cron. SMS automáticos por Twilio son opcionales y con costo (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` como secretos).
 
 Qué reciben los contactos: un correo (y SMS si configuraste Twilio) cuando se cumple el margen, con la última posición, el link en vivo y qué hacer (llamarte primero; si no responde, 136 o 133). Si después extiendes la hora o marcas "Llegué bien", reciben un segundo aviso para tranquilizarlos. Las salidas cerradas se borran a los 30 días. La página pública nunca muestra los contactos.
 

@@ -1,25 +1,23 @@
-// Cliente del servidor de seguridad (Supabase Edge Functions, carpeta supabase/).
-// Es opcional: sin estas variables la app funciona igual, solo que sin link en vivo
+// Cliente del servidor de seguridad (Cloudflare Worker, carpeta server/).
+// Es opcional: sin esta variable la app funciona igual, solo que sin link en vivo
 // ni alerta automática a los contactos (quedan las notificaciones locales y los SMS).
 //
-//   EXPO_PUBLIC_SENDA_API        https://<proyecto>.supabase.co/functions/v1
-//   EXPO_PUBLIC_SENDA_ANON_KEY   clave pública (anon / publishable) del proyecto
-//   EXPO_PUBLIC_SENDA_SHARE_URL  dónde publicaste web/seguir.html, ej. https://senda.cl/seguir
+//   EXPO_PUBLIC_SENDA_API        https://senda.<tu-subdominio>.workers.dev
+//   EXPO_PUBLIC_SENDA_SHARE_URL  (opcional) otra dirección para la página de seguimiento
 
-const API = process.env.EXPO_PUBLIC_SENDA_API ?? '';
-const KEY = process.env.EXPO_PUBLIC_SENDA_ANON_KEY ?? '';
-const SHARE = process.env.EXPO_PUBLIC_SENDA_SHARE_URL ?? '';
+const API = (process.env.EXPO_PUBLIC_SENDA_API ?? '').replace(/\/+$/, '');
+const SHARE = process.env.EXPO_PUBLIC_SENDA_SHARE_URL || (API ? `${API}/seguir/` : '');
 
-export const serverEnabled = () => !!(API && KEY);
+export const serverEnabled = () => !!API;
 export const shareUrl = (token: string | null) => (token && SHARE ? `${SHARE}#${token}` : null);
 
 async function call<T>(body: Record<string, unknown>, timeoutMs = 15000): Promise<T> {
   const ctrl = new AbortController();
   const h = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const r = await fetch(`${API}/trip`, {
+    const r = await fetch(`${API}/api/trip`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}`, apikey: KEY },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });

@@ -47,7 +47,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "check:server": "cd supabase/functions && npx deno check trip/index.ts overdue/index.ts"
+    "check:server": "cd server && npm install --no-audit --no-fund && npx tsc --noEmit"
   },
   "private": true
 }
