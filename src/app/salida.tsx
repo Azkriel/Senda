@@ -8,16 +8,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { useTheme } from '../components/theme';
 import DateTimeField from '../components/DateTimeField';
+import MinutesField from '../components/MinutesField';
 import { addContact, deleteContact, listContacts, listTracks, updateContact, type ContactRow, type Track } from '../lib/db';
 import { activeTrackId, startRecording, stopRecording } from '../lib/recording';
-import { extendTrip, finishTrip, getTrip, sendSafeSms, sendStartSms, startTrip, tripShareUrl, updateTripTiming } from '../lib/safety';
+import { finishTrip, getTrip, sendSafeSms, sendStartSms, startTrip, tripShareUrl, updateTripTiming } from '../lib/safety';
 import { serverEnabled } from '../lib/server';
-import { fmtClock, fmtDay, fmtLeft, normalizePhone, suggestReturn, tripPhase, type Trip } from '../lib/trip';
+import { fmtMinutes } from '../lib/timeinput';
+import { fmtClock, fmtDay, fmtLeft, normalizePhone, tripPhase, type Trip } from '../lib/trip';
 
-const HOURS = [2, 4, 6, 8, 10];
-const GRACE = [0, 15, 30, 60, 120];
-const REMIND = [0, 15, 30, 60];
-const fmtMin = (m: number) => (m === 0 ? '0 min' : m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60}` : `${m / 60} h`);
 
 export default function Salida() {
   const { c: colors, ui } = useTheme();
@@ -28,12 +26,11 @@ export default function Salida() {
 
   // formulario
   const [name, setName] = useState('');
-  const [departAt, setDepartAt] = useState<number | null>(null); // null = ahora
-  const [returnBy, setReturnBy] = useState(() => suggestReturn(Date.now(), 4));
-  const [returnManual, setReturnManual] = useState(false);
-  const [hours, setHours] = useState<number | null>(4);
-  const [grace, setGrace] = useState(60);
-  const [remind, setRemind] = useState(30);
+  // Todo se escribe a mano: hora de salida (parte con la actual), regreso, margen y aviso.
+  const [departAt, setDepartAt] = useState<number | null>(() => Math.floor(Date.now() / 60_000) * 60_000);
+  const [returnBy, setReturnBy] = useState<number | null>(null);
+  const [grace, setGrace] = useState<number | null>(null);
+  const [remind, setRemind] = useState<number | null>(null);
   const [routeId, setRouteId] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
   const [picked, setPicked] = useState<number[]>([]);
@@ -57,11 +54,6 @@ export default function Salida() {
     const h = setInterval(() => setNow(Date.now()), 15000);
     return () => clearInterval(h);
   }, []);
-  // Con una duración elegida, el regreso se calcula desde la salida (y se mueve con ella).
-  const base = departAt ?? now;
-  useEffect(() => {
-    if (hours != null && !returnManual) setReturnBy(suggestReturn(base, hours));
-  }, [base, hours, returnManual]);
 
   function saveContact() {
     const phone = normalizePhone(cPhone);
@@ -97,14 +89,18 @@ export default function Salida() {
   async function start() {
     if (!name.trim()) return Alert.alert('Falta el nombre', 'Escribe a dónde vas (ej. Cerro La Cruz).');
     if (!picked.length) return Alert.alert('Sin contactos', 'Agrega al menos una persona que sepa de tu salida.');
-    if (returnBy <= Math.max(Date.now(), departAt ?? 0)) return Alert.alert('Revisa la hora de regreso', 'Tiene que ser después de la hora de salida.');
+    if (departAt == null) return Alert.alert('Falta la hora de salida', 'Escríbela como DD-MM-AAAA y HH:MM.');
+    if (returnBy == null) return Alert.alert('Falta la hora de regreso', 'Escribe a qué hora vuelves a más tardar.');
+    if (returnBy <= Math.max(Date.now(), departAt)) return Alert.alert('Revisa la hora de regreso', 'Tiene que ser después de la salida y de la hora actual.');
+    if (grace == null) return Alert.alert('Falta el margen', 'Escribe cuántos minutos esperar después del regreso antes de avisar a tus contactos (0 = de inmediato).');
+    if (remind == null) return Alert.alert('Falta el recordatorio', 'Escribe cuántos minutos antes del regreso quieres el aviso (0 = sin aviso).');
     setBusy(true);
     try {
       const fg = await Location.requestForegroundPermissionsAsync();
       const p = fg.granted ? await Location.getLastKnownPositionAsync() : null;
       const pos = p ? { lat: p.coords.latitude, lon: p.coords.longitude, ele: p.coords.altitude, accuracy: p.coords.accuracy, at: p.timestamp } : null;
       const { trip: t, remoteError } = await startTrip(
-        { name: name.trim(), routeTrackId: routeId, returnBy, graceMin: grace, remindBeforeMin: remind, departAt, notes: notes.trim() || null, contactIds: picked },
+        { name: name.trim(), routeTrackId: routeId, returnBy, graceMin: grace, remindBeforeMin: remind, departAt: departAt - Date.now() > 5 * 60_000 ? departAt : null, notes: notes.trim() || null, contactIds: picked },
         pos,
       );
       if (activeTrackId() == null) await startRecording(name.trim()).catch(() => {});
@@ -128,11 +124,6 @@ export default function Salida() {
     if (t) Alert.alert('¡Bien!', '¿Avisar a tus contactos que llegaste?', [{ text: 'No' }, { text: 'Enviar SMS', onPress: () => sendSafeSms(t) }]);
   }
 
-  async function extend(min: number) {
-    const t = await extendTrip(min);
-    if (t) setTrip(t);
-  }
-
   const url = tripShareUrl(trip);
 
   return (
@@ -143,39 +134,18 @@ export default function Salida() {
       </Pressable>
 
       {trip ? (
-        <ActiveTrip trip={trip} now={now} url={url} onExtend={extend} onFinish={finish} onSms={() => sendStartSms(trip)} onChange={async (ch) => { const t = await updateTripTiming(ch); if (t) setTrip({ ...t }); }} />
+        <ActiveTrip trip={trip} now={now} url={url} onFinish={finish} onSms={() => sendStartSms(trip)} onChange={async (ch) => { const t = await updateTripTiming(ch); if (t) setTrip({ ...t }); }} />
       ) : (
         <View style={[ui.card, { gap: 10 }]}>
           <Text style={ui.h2}>Nueva salida</Text>
           <Text style={ui.muted}>Deja dicho a dónde vas y cuándo vuelves. Si no marcas "Llegué bien", Senda te recuerda{serverEnabled() ? ' y avisa a tus contactos' : ''}.</Text>
           <TextInput style={ui.input} placeholderTextColor={colors.muted} placeholder="¿A dónde vas? (ej. Cerro La Cruz)" value={name} onChangeText={setName} />
 
-          <DateTimeField
-            label="Salida"
-            value={departAt ?? now}
-            min={now - 12 * 3_600_000}
-            hint={departAt == null ? 'Ahora (toca para elegir otra hora)' : undefined}
-            onChange={(ms) => setDepartAt(Math.abs(ms - Date.now()) < 5 * 60_000 ? null : ms)}
-          />
-          {departAt != null ? (
-            <Pressable onPress={() => setDepartAt(null)} hitSlop={8}><Text style={[ui.muted, { color: colors.primary, fontWeight: '700' }]}>Salgo ahora</Text></Pressable>
-          ) : null}
-
-          <Text style={ui.label}>Duración estimada</Text>
-          <Chips options={HOURS.map((h) => [h, `${h} h`])} value={returnManual ? null : hours} onChange={(h) => { setReturnManual(false); setHours(h); }} />
-          <DateTimeField
-            label="Regreso a más tardar"
-            value={returnBy}
-            min={base + 15 * 60_000}
-            hint={returnManual ? 'Hora elegida a mano' : `${fmtLeft(returnBy - base).replace('faltan ', '')} después de salir`}
-            onChange={(ms) => { setReturnManual(true); setHours(null); setReturnBy(Math.floor(ms / 60_000) * 60_000); }}
-          />
-
-          <Text style={ui.label}>Margen antes de alertar a tus contactos</Text>
-          <MinutesPicker options={GRACE} value={grace} onChange={setGrace} max={24 * 60} />
-
-          <Text style={ui.label}>Recordarme antes de la hora de regreso</Text>
-          <Chips options={REMIND.map((m) => [m, m === 0 ? 'Sin aviso' : fmtMin(m)] as [number, string])} value={remind} onChange={setRemind} />
+          <DateTimeField label="Salida" value={departAt} onChange={setDepartAt} min={now - 24 * 3_600_000} minLabel="La salida no puede ser de hace más de un día" />
+          <DateTimeField label="Regreso a más tardar" value={returnBy} onChange={setReturnBy} min={Math.max(now, departAt ?? now) + 60_000} minLabel="Tiene que ser después de la salida y de la hora actual" />
+          {departAt != null && returnBy != null && returnBy > departAt ? <Text style={ui.muted}>Duración: {fmtMinutes(Math.round((returnBy - departAt) / 60_000))}</Text> : null}
+          <MinutesField label="Margen antes de alertar a tus contactos" value={grace} onChange={setGrace} zeroText="avisa apenas se cumpla la hora" help="Minutos después de la hora de regreso. Ej. 60 o 1:00." />
+          <MinutesField label="Recordarme antes de la hora de regreso" value={remind} onChange={setRemind} zeroText="sin recordatorio" help="Minutos antes del regreso. 0 = sin recordatorio." />
 
           {tracks.length ? (
             <>
@@ -242,34 +212,55 @@ export default function Salida() {
 }
 
 type TimingChange = { returnBy?: number; graceMin?: number; remindBeforeMin?: number };
-function ActiveTrip({ trip, now, url, onExtend, onFinish, onSms, onChange }: { trip: Trip; now: number; url: string | null; onExtend: (m: number) => void; onFinish: () => void; onSms: () => void; onChange: (c: TimingChange) => void }) {
+function ActiveTrip({ trip, now, url, onFinish, onSms, onChange }: { trip: Trip; now: number; url: string | null; onFinish: () => void; onSms: () => void; onChange: (c: TimingChange) => Promise<void> }) {
   const { c: colors, ui } = useTheme();
   const phase = tripPhase(trip, now);
   const tone = { on_time: colors.primary, due_soon: colors.warningText, overdue: colors.danger, alert: colors.danger }[phase];
   const label = {
     on_time: 'En curso',
     due_soon: 'Se acerca tu hora de regreso',
-    overdue: 'Atrasado: extiende la hora o marca que llegaste',
+    overdue: 'Atrasado: cambia la hora de regreso o marca que llegaste',
     alert: serverEnabled() ? 'Se avisó a tus contactos' : 'Se cumplió el margen: avisa a tus contactos',
   }[phase];
+  // Borrador: los cambios se aplican al tocar "Guardar cambios" (no a cada tecla).
+  const [ret, setRet] = useState<number | null>(trip.returnBy);
+  const [grace, setGrace] = useState<number | null>(trip.graceMin);
+  const [remind, setRemind] = useState<number | null>(trip.remindBeforeMin ?? 30);
+  const [editing, setEditing] = useState(false);
+  const dirty = ret !== trip.returnBy || grace !== trip.graceMin || remind !== (trip.remindBeforeMin ?? 30);
+  const valid = ret != null && grace != null && remind != null;
+  async function save() {
+    if (!valid) return Alert.alert('Revisa los datos', 'Completa la hora de regreso, el margen y el recordatorio.');
+    await onChange({ returnBy: ret!, graceMin: grace!, remindBeforeMin: remind! });
+    setEditing(false);
+  }
   return (
     <View style={[ui.card, { gap: 12, borderColor: tone, borderWidth: 2 }]}>
       <Text style={{ color: tone, fontWeight: '800' }}>{label}</Text>
       <Text style={ui.h2}>{trip.name}</Text>
       <Text style={{ fontSize: 28, fontWeight: '800', color: colors.text }}>Regreso {fmtClock(trip.returnBy)}</Text>
-      <Text style={ui.muted}>{fmtDay(trip.returnBy)} · {fmtLeft(trip.returnBy - now)} · margen {fmtMin(trip.graceMin)} · {trip.contacts.map((c) => c.name).join(', ')}</Text>
-      <View style={ui.row}>
-        {[30, 60, 120].map((m) => (
-          <Pressable key={m} style={[ui.btnGhost, { flex: 1, paddingHorizontal: 6 }]} onPress={() => onExtend(m)}>
-            <Text style={ui.btnGhostText}>+{m < 60 ? `${m} min` : `${m / 60} h`}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <DateTimeField label="Cambiar hora de regreso" value={trip.returnBy} min={now} onChange={(ms) => onChange({ returnBy: ms })} />
-      <Text style={ui.label}>Margen antes de alertar</Text>
-      <MinutesPicker options={GRACE} value={trip.graceMin} onChange={(g) => onChange({ graceMin: g })} max={24 * 60} />
-      <Text style={ui.label}>Recordarme antes del regreso</Text>
-      <Chips options={REMIND.map((m) => [m, m === 0 ? 'Sin aviso' : fmtMin(m)] as [number, string])} value={trip.remindBeforeMin ?? 30} onChange={(m) => onChange({ remindBeforeMin: m })} />
+      <Text style={ui.muted}>
+        {fmtDay(trip.returnBy)} · {fmtLeft(trip.returnBy - now)} · margen {fmtMinutes(trip.graceMin)} · recordatorio {(trip.remindBeforeMin ?? 30) ? `${fmtMinutes(trip.remindBeforeMin ?? 30)} antes` : 'no'} · {trip.contacts.map((c) => c.name).join(', ')}
+      </Text>
+      {editing ? (
+        <View style={{ gap: 10 }}>
+          <DateTimeField label="Nueva hora de regreso" value={ret} onChange={setRet} min={now} minLabel="Tiene que ser después de la hora actual" />
+          <MinutesField label="Margen antes de alertar" value={grace} onChange={setGrace} zeroText="avisa apenas se cumpla la hora" />
+          <MinutesField label="Recordarme antes del regreso" value={remind} onChange={setRemind} zeroText="sin recordatorio" />
+          <View style={ui.row}>
+            <Pressable style={[ui.btnGhost, { flex: 1 }]} onPress={() => { setRet(trip.returnBy); setGrace(trip.graceMin); setRemind(trip.remindBeforeMin ?? 30); setEditing(false); }}>
+              <Text style={ui.btnGhostText}>Cancelar</Text>
+            </Pressable>
+            <Pressable style={[ui.btn, { flex: 1, opacity: dirty && valid ? 1 : 0.5 }]} disabled={!dirty} onPress={save}>
+              <Text style={ui.btnText}>Guardar cambios</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <Pressable style={ui.btnGhost} onPress={() => setEditing(true)}>
+          <Text style={ui.btnGhostText}>Cambiar horario y alertas</Text>
+        </Pressable>
+      )}
       {url ? (
         <View style={ui.row}>
           <Pressable style={[ui.btnGhost, { flex: 1 }]} onPress={() => Share.share({ message: `Sígueme en vivo: ${url}` })}>
@@ -297,48 +288,6 @@ function Chips<T extends string | number | null>({ options, value, onChange }: {
           <Text style={v === value ? ui.chipTextOn : ui.chipText} numberOfLines={1}>{l}</Text>
         </Pressable>
       ))}
-    </View>
-  );
-}
-
-
-
-/** Opciones rápidas + "Otro" para escribir los minutos a mano. */
-function MinutesPicker({ options, value, onChange, max }: { options: number[]; value: number; onChange: (m: number) => void; max: number }) {
-  const { c: colors, ui } = useTheme();
-  const custom = !options.includes(value);
-  const [other, setOther] = useState(custom);
-  const [text, setText] = useState(custom ? String(value) : '');
-  return (
-    <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {options.map((m) => (
-          <Pressable key={m} onPress={() => { setOther(false); onChange(m); }} style={[ui.chip, !other && m === value && ui.chipOn]}>
-            <Text style={!other && m === value ? ui.chipTextOn : ui.chipText}>{fmtMin(m)}</Text>
-          </Pressable>
-        ))}
-        <Pressable onPress={() => setOther(true)} style={[ui.chip, other && ui.chipOn]}>
-          <Text style={other ? ui.chipTextOn : ui.chipText}>Otro</Text>
-        </Pressable>
-      </View>
-      {other ? (
-        <View style={[ui.row, { alignItems: 'center' }]}>
-          <TextInput
-            style={[ui.input, { flex: 1 }]}
-            placeholderTextColor={colors.muted}
-            placeholder="Minutos (ej. 45)"
-            keyboardType="number-pad"
-            value={text}
-            onChangeText={(t) => {
-              const d = t.replace(/\D/g, '').slice(0, 4);
-              setText(d);
-              const n = Number(d);
-              if (d && n <= max) onChange(n);
-            }}
-          />
-          <Text style={ui.muted}>min{text && Number(text) > max ? ` (máx. ${max})` : ''}</Text>
-        </View>
-      ) : null}
     </View>
   );
 }
