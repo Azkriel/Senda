@@ -3,7 +3,7 @@
     "name": "Senda",
     "slug": "senda",
     "scheme": "senda",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,7 @@
           "location"
         ]
       },
-      "buildNumber": "1"
+      "buildNumber": "2"
     },
     "android": {
       "package": "cl.senda.app",
@@ -37,7 +37,7 @@
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "versionCode": 1
+      "versionCode": 2
     },
     "plugins": [
       "expo-router",

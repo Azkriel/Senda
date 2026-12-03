@@ -43,7 +43,11 @@ test('híbrido: GPS en movimiento, brújula tras 5 s detenido, gris sin datos', 
 test('GPS impreciso no se usa para la flecha', () => {
   const h = nextHeading(initialHeading(), { now: 0, lastFixAt: 0, speed: 1.5, accuracy: 60, course: 90, compass: 10, compassAccuracy: 1 });
   assert.equal(h.source, 'compass');
-  assert.equal(h.lowCompassAccuracy, true);
+  assert.equal(h.lowCompassAccuracy, false, 'precisión 1 es normal en muchos Android: no pedir calibrar');
+  const bad = nextHeading(initialHeading(), { now: 0, lastFixAt: 0, speed: 0, accuracy: 10, course: null, compass: 10, compassAccuracy: 0 });
+  assert.equal(bad.lowCompassAccuracy, true);
+  const none = nextHeading(initialHeading(), { now: 0, lastFixAt: 0, speed: 0, accuracy: 10, course: null, compass: null, compassAccuracy: null });
+  assert.equal(none.lowCompassAccuracy, false);
 });
 
 test('progreso sobre la ruta, restante, desnivel y fuera de ruta', () => {

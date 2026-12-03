@@ -41,8 +41,8 @@ export function pingRemote(id: string, ownerSecret: string, p: { lat: number; lo
   return call<{ ok: true }>({ action: 'ping', id, ownerSecret, ...p }, 10000);
 }
 
-export function updateRemote(id: string, ownerSecret: string, returnBy: number) {
-  return call<{ ok: true }>({ action: 'update', id, ownerSecret, returnBy });
+export function updateRemote(id: string, ownerSecret: string, returnBy: number, graceMin?: number) {
+  return call<{ ok: true }>({ action: 'update', id, ownerSecret, returnBy, graceMin });
 }
 
 export function checkinRemote(id: string, ownerSecret: string) {

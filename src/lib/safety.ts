@@ -47,8 +47,9 @@ async function scheduleReminders(t: Trip) {
   if (!perm.granted) return;
   const at = (ms: number) => ({ type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(ms) }) as const;
   const now = Date.now();
+  const before = t.remindBeforeMin ?? 30;
   const plan: [number, string, string][] = [
-    [t.returnBy - 30 * 60_000, '¿Llegas a tiempo?', `Tu regreso es a las ${fmtClock(t.returnBy)}. Si te vas a atrasar, extiende la hora en Senda.`],
+    ...(before > 0 ? [[t.returnBy - before * 60_000, '¿Llegas a tiempo?', `Tu regreso es a las ${fmtClock(t.returnBy)}. Si te vas a atrasar, cambia la hora en Senda.`] as [number, string, string]] : []),
     [t.returnBy, 'Es tu hora de regreso', 'Marca "Llegué bien" o extiende la hora para que no se alarme nadie.'],
     [t.returnBy + t.graceMin * 60_000, 'Se cumplió el margen', serverEnabled() ? 'Senda está avisando a tus contactos. Si estás bien, marca "Llegué bien".' : 'Avisa a tus contactos que estás bien, o pide ayuda al 136.'],
   ];
@@ -87,6 +88,8 @@ export async function startTrip(plan: Omit<Trip, 'id' | 'startedAt' | 'shareToke
     shareToken: null,
     status: 'active',
     start: startPos ? { lat: startPos.lat, lon: startPos.lon } : null,
+    departAt: plan.departAt ?? null,
+    remindBeforeMin: plan.remindBeforeMin ?? 30,
   };
   let remoteError: string | null = null;
   if (serverEnabled()) {
@@ -114,11 +117,20 @@ export async function sendStartSms(trip: Trip) {
 export async function extendTrip(minutes: number): Promise<Trip | null> {
   const t = getTrip();
   if (!t) return null;
-  t.returnBy = Math.max(Date.now(), t.returnBy) + minutes * 60_000;
+  return updateTripTiming({ returnBy: Math.max(Date.now(), t.returnBy) + minutes * 60_000 });
+}
+
+/** Cambia a mano la hora de regreso, el margen o el aviso previo de la salida en curso. */
+export async function updateTripTiming(ch: { returnBy?: number; graceMin?: number; remindBeforeMin?: number }): Promise<Trip | null> {
+  const t = getTrip();
+  if (!t) return null;
+  if (ch.returnBy != null) t.returnBy = ch.returnBy;
+  if (ch.graceMin != null) t.graceMin = ch.graceMin;
+  if (ch.remindBeforeMin != null) t.remindBeforeMin = ch.remindBeforeMin;
   saveTrip(t);
   await scheduleReminders(t);
   const secret = kvGet(KEY_SECRET);
-  if (serverEnabled() && secret) updateRemote(t.id, secret, t.returnBy).catch(() => {});
+  if (serverEnabled() && secret) updateRemote(t.id, secret, t.returnBy, t.graceMin).catch(() => {});
   return t;
 }
 

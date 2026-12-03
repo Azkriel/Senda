@@ -8,6 +8,7 @@ import { Alert } from 'react-native';
 import { resumeIfNeeded } from '../lib/recording';
 import { lowBatterySms, watchBattery } from '../lib/safety';
 import { StatusBar } from 'expo-status-bar';
+import SosModal from '../components/SosModal';
 import { useTheme } from '../components/theme';
 
 // OpenFreeMap pide un User-Agent propio que identifique la app.
@@ -64,12 +65,12 @@ export default function RootLayout() {
         name="salida"
         options={{ title: 'Salida', tabBarIcon: ({ color, size }) => <Ionicons name="shield-checkmark" color={color as string} size={size} /> }}
       />
-      <Tabs.Screen name="emergencia" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen
         name="descargas"
         options={{ title: 'Sin conexión', tabBarIcon: ({ color, size }) => <Ionicons name="cloud-download" color={color as string} size={size} /> }}
       />
     </Tabs>
+    <SosModal />
     </>
   );
 }

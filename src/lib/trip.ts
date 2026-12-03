@@ -18,6 +18,8 @@ export type Trip = {
   shareToken: string | null; // token del link público (si hay servidor)
   status: 'active' | 'closed';
   start?: { lat: number; lon: number } | null; // punto de partida (referencia para rescate)
+  departAt?: number | null; // hora de salida planificada (si no es "ahora")
+  remindBeforeMin?: number; // aviso local antes de la hora de regreso (0 = sin aviso). Por defecto 30.
 };
 
 export type TripPhase = 'on_time' | 'due_soon' | 'overdue' | 'alert';
@@ -60,7 +62,7 @@ const posText = (p: Pos) =>
 /** SMS al salir: en alfabeto GSM-7 (sin tildes) para que use la menor cantidad de partes. */
 export function startMessage(t: Trip, p: Pos | null, shareUrl: string | null): string {
   return toGsm7([
-    `Salí a: ${t.name}.`,
+    t.departAt && t.departAt - Date.now() > 10 * 60_000 ? `Salgo a: ${t.name}, ${fmtDay(t.departAt)} ${fmtClock(t.departAt)}.` : `Salí a: ${t.name}.`,
     `Vuelvo a más tardar ${fmtDay(t.returnBy)} ${fmtClock(t.returnBy)}.`,
     t.notes ? `Detalle: ${t.notes}.` : null,
     p ? `Punto de partida: ${mapsLink(p.lat, p.lon)}` : null,

@@ -98,7 +98,8 @@ async function api(req: Request, env: Env, ctx: ExecutionContext): Promise<Respo
       if (!t) return json({ error: 'no autorizado' }, 403);
       if (!isNum(b.returnBy, Date.now() - 3_600_000, Date.now() + 14 * 86_400_000)) return json({ error: 'hora inválida' }, 400);
       const return_by = iso(b.returnBy);
-      await env.DB.prepare('UPDATE trips SET return_by = ?, alerted_at = NULL WHERE id = ?').bind(return_by, t.id).run();
+      const grace = isNum(b.graceMin, 0, 24 * 60) ? Math.round(b.graceMin) : t.grace_min;
+      await env.DB.prepare('UPDATE trips SET return_by = ?, grace_min = ?, alerted_at = NULL WHERE id = ?').bind(return_by, grace, t.id).run();
       // Si los contactos ya habían recibido la alerta, se les avisa que está bien.
       if (t.alerted_at) ctx.waitUntil(notifyContacts(env, t, extendedMessage({ name: t.name, return_by })));
       return json({ ok: true });

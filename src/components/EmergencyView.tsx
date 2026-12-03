@@ -1,13 +1,14 @@
-// Pantalla de emergencia: todo lo que hay que dictar o enviar, sin depender de datos móviles.
+// Vista de emergencia: todo lo que hay que dictar o enviar, sin depender de datos móviles.
+// Se abre como ventana encima de todo (ver lib/sos.ts), sin depender de la navegación.
 import { Ionicons } from '@expo/vector-icons';
 import * as Battery from 'expo-battery';
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import * as SMS from 'expo-sms';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { EMERGENCY as E } from '../components/theme';
+import { EMERGENCY as E } from './theme';
 import { fmtUTM, mapsLink, toDMS, toUTM } from '../lib/coords';
 import { listContacts } from '../lib/db';
 import { getLastPos, getTrip, smsTo } from '../lib/safety';
@@ -24,7 +25,7 @@ const NUMBERS: [string, string, string][] = [
 
 type Fix = { lat: number; lon: number; ele: number | null; accuracy: number | null; at: number };
 
-export default function Emergencia() {
+export default function EmergencyView({ onClose }: { onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const [fix, setFix] = useState<Fix | null>(() => getLastPos());
   const [live, setLive] = useState(false);
@@ -37,6 +38,8 @@ export default function Emergencia() {
     (async () => {
       const p = await Location.requestForegroundPermissionsAsync();
       if (p.status !== 'granted') return;
+      const last = await Location.getLastKnownPositionAsync().catch(() => null);
+      if (last) setFix((f) => f ?? { lat: last.coords.latitude, lon: last.coords.longitude, ele: last.coords.altitude, accuracy: last.coords.accuracy, at: last.timestamp });
       sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, timeInterval: 2000, distanceInterval: 0 }, (l) => {
         setLive(true);
         setFix({ lat: l.coords.latitude, lon: l.coords.longitude, ele: l.coords.altitude, accuracy: l.coords.accuracy, at: l.timestamp });
@@ -51,8 +54,10 @@ export default function Emergencia() {
   async function sms() {
     if (!fix) return Alert.alert('Sin posición', 'Espera unos segundos a que el GPS encuentre tu ubicación.');
     const phones = listContacts().map((c) => c.phone);
-    const ok = await smsTo(phones, msg!);
-    if (!ok && phones.length === 0) Alert.alert('Sin contactos', 'Agrega contactos de emergencia en la pestaña Salida.');
+    // Sin contactos igual se abre el SMS: la persona elige a quién mandarlo.
+    const can = await SMS.isAvailableAsync().catch(() => false);
+    if (!can) return Alert.alert('Este teléfono no puede enviar SMS', 'Copia el texto con "Copiar para WhatsApp" y pégalo en un mensaje.');
+    await smsTo(phones, msg!).catch(() => Alert.alert('No se abrió el SMS', 'Copia el texto con "Copiar para WhatsApp" y pégalo en un mensaje.'));
   }
 
   async function copy() {
@@ -68,7 +73,7 @@ export default function Emergencia() {
     <ScrollView style={{ flex: 1, backgroundColor: E.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 12, gap: 14, paddingBottom: 40 }}>
       <View style={styles.head}>
         <Text style={styles.title}>Emergencia</Text>
-        <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Cerrar">
+        <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Cerrar">
           <Ionicons name="close" size={28} color="#fff" />
         </Pressable>
       </View>

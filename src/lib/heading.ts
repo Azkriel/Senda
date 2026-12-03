@@ -108,14 +108,17 @@ export function nextHeading(
   if (stillCourse) return { ...prev, slowSince };
 
   if (input.compass == null) {
-    return { source: 'compass', bearing: prev.bearing, coneDeg: 100, lowCompassAccuracy: true, slowSince };
+    // Sin lectura de brújula todavía: no es falta de calibración, no se pide el "8".
+    return { source: 'compass', bearing: prev.bearing, coneDeg: 100, lowCompassAccuracy: false, slowSince };
   }
   const b = prev.source === 'compass' ? smoothAngle(prev.bearing, input.compass, 0.25) : norm(input.compass);
   return {
     source: 'compass',
     bearing: b,
     coneDeg: coneFromAccuracy(input.compassAccuracy),
-    lowCompassAccuracy: (input.compassAccuracy ?? 0) <= 1,
+    // Solo el nivel 0 ("no confiable", > 50° de error). Muchos Android informan 1 de forma
+    // permanente aunque la brújula funcione bien, y el aviso aparecía todo el tiempo.
+    lowCompassAccuracy: input.compassAccuracy === 0,
     slowSince,
   };
 }

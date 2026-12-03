@@ -1,3 +1,4 @@
+import { openSos } from '../lib/sos';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Camera,
@@ -30,7 +31,7 @@ import { activeTrackId, ensurePermissions, startRecording, stopRecording } from 
 import { indexRoute, OFF_ROUTE_M, progressOn, type RouteIndex, type RouteProgress } from '../lib/route';
 import { buildProfile } from '../lib/profile';
 import { CATEGORIES } from '../lib/categories';
-import { useMapSettings } from '../lib/settings';
+import { takeRecoveredLayer, useMapSettings } from '../lib/settings';
 import { getTrip } from '../lib/safety';
 import { fmtClock, fmtLeft, tripPhase, type Trip } from '../lib/trip';
 import { router } from 'expo-router';
@@ -82,7 +83,11 @@ export default function MapScreen() {
   const [locOk, setLocOk] = useState(false);
   const [zoom, setZoom] = useState(10);
   const { fix, heading } = useUserHeading(locOk);
-  const [calibDismissed, setCalibDismissed] = useState(false);
+  // Aviso de calibrar la brújula: solo si sigue mala 20 s mientras la flecha guía (modo rumbo),
+  // y al cerrarlo no vuelve a aparecer en 7 días.
+  const [calibHiddenUntil, setCalibHiddenUntil] = useState(() => Number(kvGet('calib.hiddenUntil')) || 0);
+  const lowSince = useRef<number | null>(null);
+  const [calibWarn, setCalibWarn] = useState(false);
   const [mapBearing, setMapBearing] = useState(0);
   const mapCenter = useRef<[number, number]>(CHILE_CENTER);
   const [bottomH, setBottomH] = useState(76);
@@ -98,6 +103,29 @@ export default function MapScreen() {
   const offCount = useRef(0);
   const lastCam = useRef(0);
   const [trip, setTrip] = useState<Trip | null>(getTrip);
+
+  useEffect(() => {
+    const low = follow === 'heading' && heading.source === 'compass' && heading.lowCompassAccuracy && Date.now() > calibHiddenUntil;
+    if (!low) {
+      lowSince.current = null;
+      setCalibWarn(false);
+      return;
+    }
+    lowSince.current ??= Date.now();
+    const h = setTimeout(() => setCalibWarn(true), Math.max(0, 20_000 - (Date.now() - lowSince.current)));
+    return () => clearTimeout(h);
+  }, [follow, heading.source, heading.lowCompassAccuracy, calibHiddenUntil]);
+  const hideCalib = () => {
+    const until = Date.now() + 7 * 86_400_000;
+    kvSet('calib.hiddenUntil', String(until));
+    setCalibHiddenUntil(until);
+  };
+
+  // Si una capa cerró la app la vez anterior, se desactivó sola: avisar una vez.
+  useEffect(() => {
+    const name = takeRecoveredLayer();
+    if (name) Alert.alert('Capa desactivada', `La app se cerró al activar "${name}" y se desactivó para que puedas seguir usándola.`);
+  }, []);
   useEffect(() => {
     if (!trip) return;
     const h = setInterval(() => setNow(Date.now()), 30000);
@@ -334,7 +362,7 @@ export default function MapScreen() {
         {activeOverlays.map((o) =>
           o.kind === 'hillshade' ? (
             <RasterDEMSource key={o.id} id={o.id} tiles={o.tiles} tileSize={o.tileSize} maxzoom={o.maxzoom} encoding={o.encoding} attribution={o.attribution}>
-              <Layer type="hillshade" id={`${o.id}-layer`} paint={{ 'hillshade-exaggeration': o.opacity, 'hillshade-shadow-color': '#3b3b3b' }} />
+              <Layer type="hillshade" id={`${o.id}-layer`} paint={{ 'hillshade-exaggeration': o.opacity }} />
             </RasterDEMSource>
           ) : (
             <RasterSource key={o.id} id={o.id} tiles={o.tiles} tileSize={o.tileSize} maxzoom={o.maxzoom} attribution={o.attribution}>
@@ -414,7 +442,7 @@ export default function MapScreen() {
           </View>
         ) : null}
         <View style={styles.rowTop} pointerEvents="box-none">
-          <Pressable style={styles.sos} onPress={() => router.push('/emergencia')} accessibilityLabel="Emergencia: coordenadas y números">
+          <Pressable style={styles.sos} hitSlop={8} onPress={() => openSos()} accessibilityLabel="Emergencia: coordenadas y números">
             <Text style={styles.sosText}>SOS</Text>
           </Pressable>
           {trip ? (
@@ -426,8 +454,8 @@ export default function MapScreen() {
             </Pressable>
           ) : null}
         </View>
-        {heading.source === 'compass' && heading.lowCompassAccuracy && !calibDismissed ? (
-          <Pressable style={styles.warnChip} onPress={() => setCalibDismissed(true)} accessibilityHint="Toca para cerrar">
+        {calibWarn ? (
+          <Pressable style={styles.warnChip} onPress={hideCalib} accessibilityHint="Toca para ocultar por 7 días">
             <Ionicons name="compass" size={16} color={c.warningText} />
             <Text style={styles.warnText}>Brújula imprecisa: mueve el teléfono en forma de 8</Text>
             <Ionicons name="close" size={16} color={c.warningText} />

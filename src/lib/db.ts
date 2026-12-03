@@ -157,6 +157,9 @@ export function listContacts(): ContactRow[] {
 export function addContact(c: { name: string; phone: string; email?: string | null }): number {
   return db.runSync('INSERT INTO contacts (name, phone, email) VALUES (?, ?, ?)', c.name, c.phone, c.email ?? null).lastInsertRowId;
 }
+export function updateContact(id: number, c: { name: string; phone: string; email?: string | null }) {
+  db.runSync('UPDATE contacts SET name = ?, phone = ?, email = ? WHERE id = ?', c.name, c.phone, c.email ?? null, id);
+}
 export function deleteContact(id: number) {
   db.runSync('DELETE FROM contacts WHERE id = ?', id);
 }
