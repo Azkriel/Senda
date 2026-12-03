@@ -1,25 +1,74 @@
 {
   "expo": {
-    "name": "senda",
+    "name": "Senda",
     "slug": "senda",
-    "version": "1.0.0",
+    "scheme": "senda",
+    "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "cl.senda.app",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "location"
+        ]
+      },
+      "buildNumber": "1"
     },
     "android": {
+      "package": "cl.senda.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1F3B2D",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "versionCode": 1
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
-    }
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Senda usa tu ubicación para mostrarte en el mapa y grabar tus recorridos.",
+          "locationAlwaysAndWhenInUsePermission": "Senda necesita tu ubicación en segundo plano para seguir grabando el recorrido con la pantalla apagada.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Senda usa la cámara para adjuntar fotos a tus waypoints.",
+          "photosPermission": "Senda accede a tus fotos para adjuntarlas a tus waypoints.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1F5B3A"
+        }
+      ]
+    ],
+    "owner": "azkyel",
+    "extra": {}
   }
 }

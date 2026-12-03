@@ -1,0 +1,9 @@
+# Configuración mínima para el CLI de Supabase (supabase functions deploy ...).
+# Las funciones validan sus propios permisos (secreto por salida y CRON_SECRET),
+# por eso no exigen JWT: así funcionan también con las claves "publishable" nuevas.
+
+[functions.trip]
+verify_jwt = false
+
+[functions.overdue]
+verify_jwt = false

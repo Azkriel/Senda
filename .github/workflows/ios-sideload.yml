@@ -1,0 +1,91 @@
+# Compila Senda para iPhone SIN firmar (.ipa) en un Mac de GitHub.
+# Después se instala con Sideloadly usando un Apple ID gratuito (dura 7 días; Sideloadly lo renueva).
+name: iOS sin firmar (Sideloadly)
+
+on:
+  workflow_dispatch:        # se lanza a mano desde la pestaña Actions
+  push:
+    branches: ["ios"]       # o empujando main a la rama ios: git push origin main:ios
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Con Xcode 26.2 y 26.3, Swift marca un error de concurrencia en expo-modules-jsi 58.0.23
+      # ("sending 'slot' risks causing data races"). El paso de compilación prueba Xcode 26
+      # del más antiguo al más nuevo hasta que uno compile.
+      - name: Ver Xcode disponibles
+        run: ls -d /Applications/Xcode_26*.app
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dependencias
+        run: npm ci --no-audit --no-fund
+
+      - name: Generar proyecto iOS
+        working-directory: .
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: CocoaPods
+        working-directory: ios
+        run: pod install
+
+      - name: Compilar (Release, sin firma)
+        working-directory: ios
+        run: |
+          WS=$(ls -d *.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          compilar() {  # $1 = Xcode, $2 = carpeta de DerivedData
+            echo "::group::Probando $1 ($2)"
+            sudo xcode-select -s "$1/Contents/Developer"; xcodebuild -version
+            if xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
+                -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$2" \
+                CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+                build > xcodebuild.log 2>&1; then
+              echo "::endgroup::"; echo "Compiló con $1"; echo "$2" > ../.dd; exit 0
+            fi
+            grep -E "error:" xcodebuild.log | grep -v "export " | sort -u | head -15
+            echo "::endgroup::"
+          }
+          # 1) Sin tocar dependencias, con Xcode 26 anteriores (el último es 26.3, que falla).
+          for X in /Applications/Xcode_26.1.1.app /Applications/Xcode_26.0.1.app; do
+            [ -d "$X" ] && compilar "$X" "dd-$(basename $X .app)"
+          done
+          # 2) Con el parche de expo-modules-jsi, Xcode más nuevo.
+          (cd .. && python3 .github/scripts/parche-jsi.py)
+          for X in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app; do
+            [ -d "$X" ] && compilar "$X" "dd-parche-$(basename $X .app)"
+          done
+          echo "Ningún Xcode compiló"; exit 1
+
+      - name: Empaquetar .ipa
+        working-directory: ios
+        run: |
+          DD=$(cat ../.dd)
+          APP=$(ls -d "$DD"/Build/Products/Release-iphoneos/*.app | head -1)
+          mkdir -p Payload && cp -R "$APP" Payload/
+          VERSION=$(node -p "require('../app.json').expo.version")
+          zip -qry "Senda-$VERSION-sin-firmar.ipa" Payload
+          ls -lh *.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: xcodebuild-log
+          path: ios/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Senda-ios-sin-firmar
+          path: ios/*.ipa
+          retention-days: 14
