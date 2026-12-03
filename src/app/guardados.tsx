@@ -10,7 +10,7 @@ import {
   deleteTrack, deleteWaypoint, getPoints, kvGet, kvSet, listTracks, listWaypoints, renameTrack, setTrackVisible, setWaypointVisible,
   type Track, type Waypoint,
 } from '../lib/db';
-import { exportAllWaypoints, exportTrack, pickAndImport } from '../lib/files';
+import { exportAllWaypoints, exportTrack, importFromLink, pickAndImport, type ImportCount } from '../lib/files';
 import { fmtCoord, fmtDistance, fmtDuration } from '../lib/geo';
 import { sparkPath } from '../lib/profile';
 import { activeTrackId } from '../lib/recording';
@@ -35,14 +35,31 @@ export default function Guardados() {
   }, []);
   useFocusEffect(reload);
 
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  function done(r: ImportCount) {
+    reload();
+    Alert.alert('Importación lista', `${r.tracks} track(s) y ${r.waypoints} waypoint(s) importados.${r.names.length ? `\n\n${r.names.slice(0, 5).join('\n')}` : ''}`);
+  }
   async function doImport() {
     try {
       const r = await pickAndImport();
-      if (!r) return;
-      reload();
-      Alert.alert('Importación lista', `${r.tracks} track(s) y ${r.waypoints} waypoint(s) importados.`);
+      if (r) done(r);
     } catch (e) {
       Alert.alert('No se pudo importar', String((e as Error).message ?? e));
+    }
+  }
+  async function doLink() {
+    setBusy(true);
+    try {
+      done(await importFromLink(link));
+      setLink('');
+      setLinkOpen(false);
+    } catch (e) {
+      Alert.alert('No se pudo importar el link', String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -81,12 +98,26 @@ export default function Guardados() {
         <View style={ui.row}>
           <Pressable style={[ui.btn, { flex: 1, flexDirection: 'row', gap: 6 }]} onPress={doImport}>
             <Ionicons name="download-outline" size={18} color={c.onPrimary} />
-            <Text style={ui.btnText}>Importar GPX / KML</Text>
+            <Text style={ui.btnText}>Importar archivo</Text>
+          </Pressable>
+          <Pressable style={[ui.btnGhost, { flexDirection: 'row', gap: 6, paddingHorizontal: 14 }]} onPress={() => setLinkOpen((v) => !v)} accessibilityLabel="Importar desde un link">
+            <Ionicons name="link-outline" size={18} color={c.text} />
+            <Text style={ui.btnGhostText}>Link</Text>
           </Pressable>
           {tab === 'waypoints' && wps.length ? (
             <Pressable style={[ui.btnGhost, { flex: 1 }]} onPress={() => exportAllWaypoints()}><Text style={ui.btnGhostText}>Exportar todos</Text></Pressable>
           ) : null}
         </View>
+        {linkOpen ? (
+          <View style={[ui.card, { gap: 8 }]}>
+            <Text style={ui.muted}>Pega un link a un archivo (.gpx, .kml, .kmz, .geojson, .tcx) o a una ruta de Gaia GPS o Wikiloc.</Text>
+            <TextInput style={ui.input} value={link} onChangeText={setLink} placeholder="https://…" placeholderTextColor={c.muted} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+            <Pressable style={[ui.btn, { opacity: busy || !link.trim() ? 0.6 : 1 }]} disabled={busy || !link.trim()} onPress={doLink}>
+              <Text style={ui.btnText}>{busy ? 'Importando…' : 'Importar desde el link'}</Text>
+            </Pressable>
+            <Text style={ui.muted}>También puedes abrir un archivo GPX, KML, KMZ, GeoJSON o TCX desde Descargas, WhatsApp o el correo y elegir Senda.</Text>
+          </View>
+        ) : null}
       </View>
 
       {tab === 'tracks' ? (

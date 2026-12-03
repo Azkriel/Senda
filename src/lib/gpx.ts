@@ -1,4 +1,5 @@
-// Importación (GPX, KML) y exportación (GPX 1.1). Lógica pura, testeable en Node.
+// Importación (GPX, KML, GeoJSON, TCX) y exportación (GPX 1.1). Lógica pura, testeable en Node.
+// Cubre lo que exportan Gaia GPS (GPX, KML, GeoJSON) y Wikiloc (GPX, KML, TCX). KMZ se descomprime en files.ts.
 import { XMLParser } from 'fast-xml-parser';
 import type { Pt } from './geo';
 
@@ -10,7 +11,7 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@',
   removeNSPrefix: true,
-  isArray: (name) => ['trk', 'trkseg', 'trkpt', 'wpt', 'rte', 'rtept', 'Placemark', 'Folder', 'Document', 'coordinates', 'LineString', 'Point', 'coord', 'when', 'Track'].includes(name),
+  isArray: (name) => ['Activity', 'Lap', 'Trackpoint', 'Course', 'CoursePoint', 'trk', 'trkseg', 'trkpt', 'wpt', 'rte', 'rtept', 'Placemark', 'Folder', 'Document', 'coordinates', 'LineString', 'Point', 'coord', 'when', 'Track'].includes(name),
 });
 
 const arr = <T,>(v: T | T[] | undefined | null): T[] => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -25,10 +26,14 @@ const txt = (v: unknown): string | null => {
   return s || null;
 };
 
-export function detectFormat(text: string): 'gpx' | 'kml' | null {
-  const head = text.slice(0, 2000).toLowerCase();
+export type GeoFormat = 'gpx' | 'kml' | 'tcx' | 'geojson';
+
+export function detectFormat(text: string): GeoFormat | null {
+  const head = text.replace(/^\uFEFF/, '').slice(0, 4000).toLowerCase();
   if (head.includes('<gpx')) return 'gpx';
   if (head.includes('<kml')) return 'kml';
+  if (head.includes('<trainingcenterdatabase')) return 'tcx';
+  if (/^\s*[{[]/.test(head) && /"type"\s*:\s*"(featurecollection|feature|linestring|multilinestring|point)"/.test(head)) return 'geojson';
   return null;
 }
 
@@ -36,7 +41,78 @@ export function parseGeoFile(text: string): ImportResult {
   const fmt = detectFormat(text);
   if (fmt === 'gpx') return parseGpx(text);
   if (fmt === 'kml') return parseKml(text);
-  throw new Error('Formato no reconocido (se aceptan GPX y KML)');
+  if (fmt === 'tcx') return parseTcx(text);
+  if (fmt === 'geojson') return parseGeoJson(text);
+  throw new Error('Formato no reconocido (se aceptan GPX, KML, KMZ, GeoJSON y TCX)');
+}
+
+/** TCX (Garmin, Wikiloc): actividades (Lap/Track/Trackpoint) y recorridos (Course). */
+export function parseTcx(text: string): ImportResult {
+  const root = parser.parse(text).TrainingCenterDatabase;
+  if (!root) throw new Error('TCX inválido');
+  const toPt = (tp: Record<string, unknown>): Pt | null => {
+    const pos = tp.Position as Record<string, unknown> | undefined;
+    const lat = num(pos?.LatitudeDegrees), lon = num(pos?.LongitudeDegrees);
+    if (lat == null || lon == null) return null;
+    const t = txt(tp.Time);
+    return { lat, lon, ele: num(tp.AltitudeMeters), ts: t ? Date.parse(t) || null : null };
+  };
+  const pts = (tracks: unknown) =>
+    arr(tracks as Record<string, unknown>[]).flatMap((tr) => arr(tr.Trackpoint as Record<string, unknown>[]).map(toPt).filter((p): p is Pt => !!p));
+  const tracks: ImportedTrack[] = [];
+  const acts = root.Activities as Record<string, unknown> | undefined;
+  arr(acts?.Activity as Record<string, unknown>[]).forEach((a, i) => {
+    const points = arr(a.Lap as Record<string, unknown>[]).flatMap((lap) => pts(lap.Track));
+    if (points.length) tracks.push({ name: txt(a.Notes) ?? txt(a.Id) ?? `Actividad ${i + 1}`, points });
+  });
+  const waypoints: ImportedWaypoint[] = [];
+  const courses = root.Courses as Record<string, unknown> | undefined;
+  arr(courses?.Course as Record<string, unknown>[]).forEach((c, i) => {
+    const points = pts(c.Track);
+    if (points.length) tracks.push({ name: txt(c.Name) ?? `Recorrido ${i + 1}`, points });
+    for (const cp of arr(c.CoursePoint as Record<string, unknown>[])) {
+      const p = toPt(cp);
+      if (p) waypoints.push({ name: txt(cp.Name) ?? 'Punto', lat: p.lat, lon: p.lon, ele: p.ele ?? null, notes: txt(cp.Notes), type: txt(cp.PointType) });
+    }
+  });
+  return { tracks, waypoints };
+}
+
+/** GeoJSON (Gaia exporta así tracks, rutas y waypoints): [lon, lat, ele?] por coordenada. */
+export function parseGeoJson(text: string): ImportResult {
+  const doc = JSON.parse(text.replace(/^\uFEFF/, ''));
+  const feats: Record<string, unknown>[] =
+    doc.type === 'FeatureCollection' ? arr(doc.features) : doc.type === 'Feature' ? [doc] : [{ type: 'Feature', geometry: doc, properties: {} }];
+  const tracks: ImportedTrack[] = [];
+  const waypoints: ImportedWaypoint[] = [];
+  const toPt = (c: unknown): Pt | null => {
+    if (!Array.isArray(c)) return null;
+    const lon = num(c[0]), lat = num(c[1]);
+    if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return { lat, lon, ele: num(c[2]), ts: null };
+  };
+  const line = (cs: unknown) => (Array.isArray(cs) ? cs.map(toPt).filter((p): p is Pt => !!p) : []);
+  feats.forEach((f, i) => {
+    const g = f.geometry as { type?: string; coordinates?: unknown; geometries?: unknown[] } | null;
+    const props = (f.properties ?? {}) as Record<string, unknown>;
+    const name = txt(props.title) ?? txt(props.name) ?? null;
+    const notes = txt(props.notes) ?? txt(props.description) ?? txt(props.desc);
+    const geoms = g?.type === 'GeometryCollection' ? arr(g.geometries as Record<string, unknown>[]) : g ? [g] : [];
+    for (const gg of geoms as { type?: string; coordinates?: unknown }[]) {
+      if (gg.type === 'LineString') {
+        const points = line(gg.coordinates);
+        if (points.length > 1) tracks.push({ name: name ?? `Track ${i + 1}`, points });
+      } else if (gg.type === 'MultiLineString' && Array.isArray(gg.coordinates)) {
+        const points = (gg.coordinates as unknown[]).flatMap(line);
+        if (points.length > 1) tracks.push({ name: name ?? `Track ${i + 1}`, points });
+      } else if (gg.type === 'Point') {
+        const p = toPt(gg.coordinates);
+        if (p) waypoints.push({ name: name ?? `Waypoint ${i + 1}`, lat: p.lat, lon: p.lon, ele: p.ele ?? null, notes, type: txt(props.icon) ?? txt(props.marker_type) ?? txt(props.type) });
+      }
+    }
+  });
+  if (!tracks.length && !waypoints.length) throw new Error('El GeoJSON no tiene líneas ni puntos');
+  return { tracks, waypoints };
 }
 
 export function parseGpx(text: string): ImportResult {

@@ -73,3 +73,43 @@ test('la categoría del waypoint sobrevive al exportar e importar', async () => 
   assert.equal(guessCategory('Cumbre Cerro Plomo'), 'summit');
   assert.equal(guessCategory('Refugio Otto Meiling'), 'shelter');
 });
+
+test('GeoJSON de Gaia: track, multilínea y waypoint', async () => {
+  const { parseGeoFile } = await import('../src/lib/gpx');
+  const gj = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: { title: 'Subida al Plomo' }, geometry: { type: 'LineString', coordinates: [[-70.21, -33.23, 3500], [-70.22, -33.24, 3600]] } },
+      { type: 'Feature', properties: { name: 'Dos tramos' }, geometry: { type: 'MultiLineString', coordinates: [[[-70, -33], [-70.01, -33.01]], [[-70.02, -33.02], [-70.03, -33.03]]] } },
+      { type: 'Feature', properties: { title: 'Agua', icon: 'water' }, geometry: { type: 'Point', coordinates: [-70.2, -33.2, 3000] } },
+    ],
+  });
+  const r = parseGeoFile(gj);
+  assert.equal(r.tracks.length, 2);
+  assert.equal(r.tracks[0].name, 'Subida al Plomo');
+  assert.equal(r.tracks[0].points[1].ele, 3600);
+  assert.equal(r.tracks[1].points.length, 4);
+  assert.deepEqual([r.waypoints[0].name, r.waypoints[0].type, r.waypoints[0].lat], ['Agua', 'water', -33.2]);
+});
+
+test('TCX de Wikiloc/Garmin: recorrido y actividad', async () => {
+  const { parseGeoFile } = await import('../src/lib/gpx');
+  const tp = (lat: number, lon: number, ele: number) => `<Trackpoint><Time>2026-11-01T10:00:00Z</Time><Position><LatitudeDegrees>${lat}</LatitudeDegrees><LongitudeDegrees>${lon}</LongitudeDegrees></Position><AltitudeMeters>${ele}</AltitudeMeters></Trackpoint>`;
+  const tcx = `<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+    <Courses><Course><Name>Cerro Manquehue</Name><Track>${tp(-33.35, -70.58, 900)}${tp(-33.351, -70.581, 950)}</Track>
+    <CoursePoint><Name>Cumbre</Name><Position><LatitudeDegrees>-33.352</LatitudeDegrees><LongitudeDegrees>-70.582</LongitudeDegrees></Position><PointType>Summit</PointType></CoursePoint></Course></Courses>
+    <Activities><Activity Sport="Hiking"><Id>2026-11-01T10:00:00Z</Id><Lap><Track>${tp(-33.1, -70.1, 1000)}</Track></Lap><Lap><Track>${tp(-33.2, -70.2, 1100)}</Track></Lap></Activity></Activities>
+  </TrainingCenterDatabase>`;
+  const r = parseGeoFile(tcx);
+  assert.equal(r.tracks.length, 2);
+  const course = r.tracks.find((t) => t.name === 'Cerro Manquehue')!;
+  assert.equal(course.points.length, 2);
+  assert.equal(course.points[1].ele, 950);
+  assert.equal(r.tracks.find((t) => t.name !== 'Cerro Manquehue')!.points.length, 2);
+  assert.deepEqual([r.waypoints[0].name, r.waypoints[0].type], ['Cumbre', 'Summit']);
+});
+
+test('formato desconocido da un error claro', async () => {
+  const { parseGeoFile } = await import('../src/lib/gpx');
+  assert.throws(() => parseGeoFile('hola'), /GPX, KML, KMZ, GeoJSON y TCX/);
+});

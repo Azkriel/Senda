@@ -66,6 +66,7 @@ export default function RootLayout() {
         options={{ title: 'Salida', tabBarIcon: ({ color, size }) => <Ionicons name="shield-checkmark" color={color as string} size={size} /> }}
       />
       <Tabs.Screen name="emergencia" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
+      <Tabs.Screen name="importar" options={{ href: null, title: 'Importar', tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen
         name="descargas"
         options={{ title: 'Sin conexión', tabBarIcon: ({ color, size }) => <Ionicons name="cloud-download" color={color as string} size={size} /> }}
