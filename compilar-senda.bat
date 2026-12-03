@@ -13,10 +13,9 @@ if errorlevel 1 (
   call npx --yes eas-cli@latest init --force || goto :error
 )
 echo === Enviando el build a EAS (perfil preview, APK) ===
-call npx --yes eas-cli@latest build -p android --profile preview --no-wait 2>&1 | powershell -NoProfile -Command "$input | Tee-Object -FilePath senda-build.log"
-findstr /c:"expo.dev" senda-build.log
+call npx --yes eas-cli@latest build -p android --profile preview --no-wait
 echo.
-echo Listo. El link del build quedo en senda-build.log (la cola gratuita puede tardar ~30 min).
+echo Listo. Arriba esta el link del build (la cola gratuita puede tardar ~30 min).
 pause
 exit /b 0
 :error
